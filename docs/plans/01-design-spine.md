@@ -2037,7 +2037,7 @@ DependencyRemoved, LabelAdded, LabelRemoved, Compacted, Deleted, Restored, **Com
 - **There is NO offline (D51).** No cache is built, no mirror is maintained, and no read falls back to a stale
   copy. In remote mode an unavailable network stops the tool, READS INCLUDED. Embedded replicas are excluded on
   measured grounds rather than asserted — their only Rust client is the `libsql` crate behind its `replication`
-  feature, which fails this repository's own required `audit` job with five vulnerabilities that cannot be
+  feature, which fails this repository's own `audit` job with five vulnerabilities that cannot be
   bumped past, because libsql 0.9.30 pins the older majors of `hyper`, `hyper-rustls` and `tonic`. Four of the
   five sit in the `rustls-webpki 0.102.x` family, which this repository's tree does not carry — its committed
   `Cargo.lock` pins `rustls-webpki 0.103.15` — so adopting that route would reintroduce an advisory class this
