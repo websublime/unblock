@@ -33,7 +33,9 @@
 # implementation commit (the replaced lockfile entries, the retired reply constants and the clamp),
 # N19 and N20 with the [D59 amendment, 2026-11-17] (no other advisory in deny.toml, no advisory
 # ignore in a CI workflow), and N21..N23 with the [D59 amendment, 2026-11-23] (ub-c77: no
-# non-comment line in .cargo/audit.toml, and no if: and no continue-on-error in ci.yml's audit job).
+# non-comment line in .cargo/audit.toml, and no if: and no continue-on-error in ci.yml's audit job),
+# and N24 and N25 with ub-c77's ci(audit) commit (no rustsec/audit-check in that job, nor on any
+# non-comment line of ci.yml).
 #
 # WHAT NO ROW HERE CAN SEE, stated so no row is over-read. A line grep cannot prove that rmcp 3.10 still
 # writes nothing for invalid JSON, that the gate's start predicate agrees with rmcp's pre-lifecycle loop,
@@ -115,6 +117,23 @@ AUDIT_TOML_RE='^[[:space:]]*[^#[:space:]]'
 # the audit job's block only: either one lets the event decide the verdict, or forgives a failure.
 STEP_IF_RE='^[[:space:]]*(-[[:space:]]+)?if[[:space:]]*:'
 STEP_CONTINUE_RE='^[[:space:]]*(-[[:space:]]+)?continue-on-error[[:space:]]*:'
+# The replaced action, named on any non-comment line of the audit job's block.
+AUDIT_ACTION_RE='rustsec/audit-check'
+# The audit job's action allow-list (Q300). The anchor is any `uses:` key of its block; each one must
+# name actions/checkout, dtolnay/rust-toolchain or Swatinem/rust-cache, then a character no action
+# name carries (the ref separator, which a row cannot spell: `@` splits the table).
+USES_LINE_RE='^[[:space:]]*(-[[:space:]]+)?uses:'
+USES_ALLOWED_RE='^[^:]+:[0-9]+:[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+(actions/checkout|dtolnay/rust-toolchain|Swatinem/rust-cache)[^-[:alnum:]_./]'
+# The audit job's line allow-list (Q301). The anchor is every line of its block that is not blank, and
+# each one must be a line the job is made of, with its indentation, key and form. The action names, the
+# 40-character SHA and the install line are the ones Q300, verify-pins and P10 accept, so one recorded
+# change moves them together. A step name, a key, a toolchain channel or a step form outside this list
+# is a recorded change to this row.
+AUDIT_LINE_RE='[^[:space:]]'
+AUDIT_LINE_ALLOWED_RE='^[^:]+:[0-9]+:( {4}(name: audit \(cargo-audit advisories\)|runs-on: ubuntu-latest|steps:)| {6}- uses: (actions/checkout|dtolnay/rust-toolchain|Swatinem/rust-cache)[^-[:alnum:]_./][0-9a-fA-F]{40}( #.*)?| {8}with:| {10}toolchain: [0-9.]+| {6}- name: install cargo-audit| {8}run: cargo install cargo-audit --version 0\.23\.0 --locked| {6}- run: cargo audit)$'
+# The replaced action in any letter case, or a YAML \x, \u or \U escape that could spell it, on any
+# non-comment line of ci.yml (N25).
+AUDIT_ACTION_ANYCASE_RE='[Rr][Uu][Ss][Tt][Ss][Ee][Cc]/[Aa][Uu][Dd][Ii][Tt]-[Cc][Hh][Ee][Cc][Kk]|\\[xuU]'
 
 # =================================================================================================
 # REQUIRED LANDINGS — `code@path@regex@what it proves`
@@ -127,6 +146,10 @@ P5@Cargo.lock@^checksum = .af66907df18639dcf4db56ca65490cabc4b27a97dbadd96f2926c
 P6@Cargo.lock@^checksum = .e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa.@criterion (a): Cargo.lock carries rustix 1.1.6 (RUSTSEC-2026-0486)
 P7@Cargo.lock@^checksum = .fdb5bc1ae2baa591800df16c9ca78619bf65c0488b41b96ccec5d11220d8c154.@criterion (a): rustix 0.38.44, outside the advisory, is KEPT
 P8@deny.toml@^ +\{ id = .RUSTSEC-2026-0543., reason = .*ub-4db@[D59 amendment, 2026-11-17] criterion (b): deny.toml carries the ONE dated ignore, RUSTSEC-2026-0543 (chrono unmaintained, an unconditional rmcp 3.10 dependency), its reason naming ub-4db, which removes it
+P9@.github/workflows/ci.yml#audit@^ +(- )?run: cargo audit\$@[D59 amendment, 2026-11-23] (ub-c77) criterion (b) and clause (1): the audit job runs the plain cargo-audit CLI, no --ignore and no -D flag, so its verdict is the same on push and pull_request
+P10@.github/workflows/ci.yml#audit@^ +(- )?run: cargo install cargo-audit --version 0\.23\.0 --locked\$@[D59 amendment, 2026-11-23] (ub-c77) clause (1): the audit job installs cargo-audit 0.23.0 with --locked, so the CLI behind its verdict changes only with a recorded change to this line
+P11@.github/workflows/ci.yml#audit@cargo(-audit)?[[:space:]]+(\+[^[:space:]]+[[:space:]]+)?audit@[D59 amendment, 2026-11-23] (ub-c77) clause (1): exactly one line of the audit job runs cargo audit in any spelling, so with P9 no second, flagged audit step rides beside the plain one
+P12@.github/workflows/ci.yml#audit@cargo[[:space:]]+(\+[^[:space:]]+[[:space:]]+)?install@[D59 amendment, 2026-11-23] (ub-c77) clause (1): exactly one line of the audit job runs cargo install, so with P10 no second, unpinned install can replace the pinned CLI
 P2@.unblock/issues.jsonl@\"id\":\"ub-o8s\"@the 16 MiB line-bound residual D59 clause (12) discloses as OUT of scope is a real, exported issue
 "
 
@@ -148,6 +171,8 @@ N20@.github/workflows@$CI_IGNORE_RE@NEGATIVE: [D59 amendment, 2026-11-17] no CI 
 N21@.cargo/audit.toml@$AUDIT_TOML_RE@NEGATIVE: [D59 amendment, 2026-11-23] (ub-c77) .cargo/audit.toml has no non-comment line, so no project cargo-audit configuration can ignore an advisory, raise the severity threshold, filter targets, deny warnings or move the advisory database behind the audit step (criterion (b), clause (1))
 N22@.github/workflows/ci.yml#audit@$STEP_IF_RE@NEGATIVE: [D59 amendment, 2026-11-23] (ub-c77) the audit job carries no if: key, on the job or on any step, so no condition of its own lets the event decide whether it runs (criterion (b), clause (1))
 N23@.github/workflows/ci.yml#audit@$STEP_CONTINUE_RE@NEGATIVE: [D59 amendment, 2026-11-23] (ub-c77) the audit job carries no continue-on-error key, on the job or on any step, so a failed audit is never forgiven (criterion (b), clause (1))
+N24@.github/workflows/ci.yml#audit@$AUDIT_ACTION_RE@NEGATIVE: [D59 amendment, 2026-11-23] (ub-c77) the audit job uses no rustsec/audit-check, the action whose check-run refusal turned only push red (clause (1))
+N25@.github/workflows/ci.yml@$AUDIT_ACTION_ANYCASE_RE@NEGATIVE: [D59 amendment, 2026-11-23] (ub-c77) no non-comment line of ci.yml names rustsec/audit-check, in any job, in any letter case or through a YAML escape, so the action cannot come back beside the audit job and turn only push red (clause (1), tracker comment 568)
 N11@Cargo.lock@0810a9f717d9828f475fe1f629f4c305c8464b7f496c3a854b58d29e65f4058e@NEGATIVE: criterion (a) — no rmcp 1.7.0 entry survives in Cargo.lock (its registry checksum)
 N12@Cargo.lock@6aefac48c364756e97f04c0401ba3231e8607882c7c1d92da0437dc16307904d@NEGATIVE: criterion (a) — no rmcp-macros 1.7.0 entry survives
 N13@Cargo.lock@addec6a0dcad8a8d96a771f815f0eaf55f9d1805756410b39f5fa81332574cbd@NEGATIVE: criterion (a) — no quinn-udp 0.5.14 entry survives (RUSTSEC-2026-0538)
@@ -206,6 +231,12 @@ N10@.cargo@$DEPRECATED_FLAG_RE@NEGATIVE: no cargo configuration under .cargo/ pa
 #      corrected cargo audit premise and the empty project cargo-audit configuration; N22 and N23 (the
 #      same amendment, tracker comment 544) no if: and no continue-on-error in ci.yml's audit job, which
 #      already hold. Each code is the next unused one of its table.
+# P9..P12, N24 and Q300 (the same amendment, tracker comments 540, 544 and 545) the audit job's plain
+#      step, read in its block only: exactly one plain cargo audit line, one pinned install line, one
+#      line running cargo audit and one running cargo install, no rustsec/audit-check, and no action
+#      but checkout, rust-toolchain and rust-cache. Q301 and N25 (the same amendment, tracker comment
+#      568) no line in that block but the ones the job is made of, and no rustsec/audit-check on any
+#      non-comment line of ci.yml. They land in ub-c77's ci(audit) commit with the step.
 # Q243..Q270 (IMPLEMENTATION commit) the manifest pin, the three-rule Err arm, the EOF drop, the 3.10
 #      standard lists, the gate's pass-through and stateless predicate, the clamp-free composition, the
 #      RequestMetaObject quota, get_info's ServerConfig, the io::ErrorKind disconnect predicate, the
@@ -461,6 +492,8 @@ Q294@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-17\] DISCLOSED besi
 Q291@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-17\] ONE DATED DENY IGNORE, RUSTSEC-2026-0543.*ub-4db.*rmcp-3\.10\.0/Cargo\.toml:1012-1025@clause (1) records the one dated deny ignore, its rationale and ub-4db (tracker comment 419)
 Q292@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-17\]\*\* The one exception is the dated .deny\.toml. ignore of .RUSTSEC-2026-0543.@criterion (b) records the one exception
 Q299@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-23\] THAT PREMISE HELD FOR THE .cargo audit. CLI, NOT FOR THE ACTION THE .audit. JOB RAN \(.ub-c77.*cargo install cargo-audit --version 0\.23\.0 --locked., then plain .cargo audit., with no .--ignore. and no .-D. flag.*\.cargo/audit\.toml., the project configuration that CLI reads, carries no non-comment line@clause (1) as amended for ub-c77 (tracker comments 537 and 540): the cargo audit premise is corrected, the audit job runs the pinned CLI with plain flags, and .cargo/audit.toml stays empty
+Q300@.github/workflows/ci.yml#audit@$USES_LINE_RE@$USES_ALLOWED_RE@[D59 amendment, 2026-11-23] (ub-c77) clause (1): the audit job uses only actions/checkout, dtolnay/rust-toolchain and Swatinem/rust-cache, so no other action can install or run a second cargo-audit beside the pinned one (tracker comment 545)
+Q301@.github/workflows/ci.yml#audit@$AUDIT_LINE_RE@$AUDIT_LINE_ALLOWED_RE@[D59 amendment, 2026-11-23] (ub-c77) clause (1): every non-comment line of the audit job's block is one of the lines the job is made of, so no other key, step, spelling or YAML form in that block can change what it runs or when, and a change to the job is a recorded change to this row (tracker comment 568)
 Q242@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, measured 2026-11-17\]\*\* A rule-\(α\) line whose typed decode fails on shape before .end\(\). reaches its trailing bytes@criterion (c) records that X01's shape draws rmcp's id-less -32600, graded by the Recoded tier
 Q243@Cargo.toml@^rmcp = @rmcp = \\{ version = .3\\.10., features = \\[.server., .transport-io.\\] \\}@criterion (a): the workspace pins rmcp 3.10 with the server and transport-io features
 Q244@crates/unblock-mcp/src/wire.rs@^ +ErrorData::invalid_request\\(@ErrorData::invalid_request\\(.Invalid request., None\\),@D59 clause (2) rule (γ): a strict-JSON line with no readable id gets rmcp 3.10's own id-less -32600, byte for byte
@@ -669,10 +702,10 @@ q_count="$(count_rows "$REQUIRE_ROW" '^Q[0-9]')"
 
 # The floors are the counts this file shipped with; the implementation and test commits RAISE them in
 # the same commit as the rows they add. A floor never moves down because a rule became inconvenient.
-check_table_floor 'required-landing (P)' "$p_count" 8 || blocked=1
-check_table_floor 'negative (N)' "$n_count" 23 || blocked=1
-check_table_floor 'row-anchored (Q)' "$q_count" 299 || blocked=1
+check_table_floor 'required-landing (P)' "$p_count" 12 || blocked=1
+check_table_floor 'negative (N)' "$n_count" 25 || blocked=1
+check_table_floor 'row-anchored (Q)' "$q_count" 301 || blocked=1
 
 [ "$blocked" = "0" ] || exit 1
-say "OK — the D59 row and its reciprocal notes on D2, D25, D27, D38, D40, D42, D43, D47, D48, D49, D50, D53 and D54, FR-20, NFR-18 and PRD §9/§10/§13/RK-2, the spine's rmcp 3.10 notes and D59 ledger entry, the crate plans, both roadmaps and the T4.4 task are in the tree; no advisory but the one dated RUSTSEC-2026-0543 is ignored, the audit job carries no if: or continue-on-error, and no deprecation is allowed; the contract knobs agree with the code constant; the tracker names ub-9ov and ub-o8s; the live range sits at every prose site and every SIBLING script's knob — including d58's two — and every newest-pointer row names this gate."
+say "OK — the D59 row and its reciprocal notes on D2, D25, D27, D38, D40, D42, D43, D47, D48, D49, D50, D53 and D54, FR-20, NFR-18 and PRD §9/§10/§13/RK-2, the spine's rmcp 3.10 notes and D59 ledger entry, the crate plans, both roadmaps and the T4.4 task are in the tree; no advisory but the one dated RUSTSEC-2026-0543 is ignored, the audit job runs exactly one pinned cargo-audit install and one plain cargo audit step, uses no action but checkout, rust-toolchain and rust-cache, carries no if: or continue-on-error and no line it is not made of, ci.yml names no rustsec/audit-check, and no deprecation is allowed; the contract knobs agree with the code constant; the tracker names ub-9ov and ub-o8s; the live range sits at every prose site and every SIBLING script's knob — including d58's two — and every newest-pointer row names this gate."
 exit 0
