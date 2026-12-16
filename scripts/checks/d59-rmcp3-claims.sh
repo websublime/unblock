@@ -18,7 +18,7 @@
 # as the line it pins, and raise the floors below in that commit. A row is never added before its line
 # exists.
 #
-# WHY THIS ONE IS POSITIVE-ONLY, save TEN negative rows. A negative prose sweep is dodged by a claim
+# WHY THIS ONE IS POSITIVE-ONLY, save its NEGATIVE rows. A negative prose sweep is dodged by a claim
 # REWRAPPED across two lines, so every prose row is a positive landing. The negative rows are
 # configuration and code rules, not prose sweeps: N1 and N2 — no non-comment line of deny.toml or of
 # any file under .cargo/ names one of the three advisories, so neither the audit job nor the deny job
@@ -28,8 +28,12 @@
 # deprecated lint level in the workspace manifest or those two crates' manifests, a [lints.rust.deprecated]
 # table included, N8 and N9 — no bare `deprecated` entry line, which is how a multi-line attribute names
 # it, and N10 — no rustflags under .cargo/ that allow deprecated or cap lints, so no rmcp 3 deprecation is
-# silenced (criterion (p), widened by design Review rounds 1 and 2). All ten pass on the pre-fix tree by
-# design: they pin what already holds and must keep holding.
+# silenced (criterion (p), widened by design Review rounds 1 and 2). These ten pass on the pre-fix tree by
+# design: they pin what already holds and must keep holding. More came later: N11..N18 with the
+# implementation commit (the replaced lockfile entries, the retired reply constants and the clamp),
+# N19 and N20 with the [D59 amendment, 2026-11-17] (no other advisory in deny.toml, no advisory
+# ignore in a CI workflow), and N21..N23 with the [D59 amendment, 2026-11-23] (ub-c77: no
+# non-comment line in .cargo/audit.toml, and no if: and no continue-on-error in ci.yml's audit job).
 #
 # WHAT NO ROW HERE CAN SEE, stated so no row is over-read. A line grep cannot prove that rmcp 3.10 still
 # writes nothing for invalid JSON, that the gate's start predicate agrees with rmcp's pre-lifecycle loop,
@@ -50,6 +54,8 @@
 #         the pass.
 #   Q-n   ROW-ANCHORED landing — at least ONE line must match the anchor, and EVERY line matching the
 #         anchor must ALSO match the requirement. A vanished anchor is a FAILURE, never a pass.
+#   A P, N or Q row whose path is `<workflow>#<job>` reads ONLY that job's block (JOB BLOCKS, below), and
+#   a P row there requires EXACTLY ONE matching line.
 #
 # Exit: 0 = pass · 1 = BLOCK (a required landing is missing) · 2 = cannot evaluate (fail-closed).
 set -u
@@ -85,6 +91,10 @@ CONTRACT_KNOB_RE="$(knob_re "$CONTRACT_RE")"
 # comments included) or a `#` that does NOT open a Rust attribute (`#[` / `#![`), so a TOML comment
 # is skipped while `#[allow(deprecated)]` counts as code.
 COMMENT_LINE_RE='^[^:]+:[0-9]+:[[:space:]]*(//|#([^[!]|$))'
+# The job-block rows read YAML, where a comment is any line whose first non-blank character is `#`
+# (`#[` and `#!` included) and a `//` line is no comment at all: it can continue a plain scalar, a
+# `run:` command included. job_range reads comments the same way.
+YAML_COMMENT_LINE_RE='^[^:]+:[0-9]+:[[:space:]]*#'
 ADVISORY_RE='RUSTSEC-2026-0462|RUSTSEC-2026-0538|RUSTSEC-2026-0486'
 ALLOW_DEPRECATED_RE='(^|[^.[:alnum:]_])(allow|expect)\([^)]*deprecated'
 DEPRECATED_ATTR_LINE_RE='^[[:space:]]*deprecated[[:space:]]*([,)]|$)'
@@ -93,8 +103,18 @@ DEPRECATED_FLAG_RE='(-A|--allow)[^]]*deprecated|--cap-lints'
 # Any RustSec id EXCEPT the one dated ignore D59's 2026-11-17 amendment permits (RUSTSEC-2026-0543):
 # another number in any year, or any number in another year.
 OTHER_ADVISORY_RE='RUSTSEC-[0-9]{4}-([1-9][0-9]{3}|0[0-46-9][0-9]{2}|05[0-35-9][0-9]|054[0-24-9])|RUSTSEC-([013-9][0-9]{3}|2[1-9][0-9]{2}|20[013-9][0-9]|202[0-57-9])-[0-9]{4}'
-# An advisory-ignore input or flag in a CI workflow (audit-check's `ignore:`, `--ignore …`).
+# An advisory-ignore input or flag in a CI workflow (an action's `ignore:` input, `cargo audit --ignore …`).
 CI_IGNORE_RE='^ +ignore: |--ignore[ =]'
+# Any line of the project's cargo-audit configuration that TOML does not read as a comment: a line whose
+# first non-blank character is not `#` (`#[` included, unlike the Rust-attribute rule above). cargo-audit
+# 0.23.0 reads `./.cargo/audit.toml` before `~/.cargo/audit.toml`, and every key it accepts there (an
+# ignore, a severity threshold, a target filter, a deny list, a database setting) moves the audit step's
+# verdict away from the plain CLI's.
+AUDIT_TOML_RE='^[[:space:]]*[^#[:space:]]'
+# A job-level or step-level `if:` or `continue-on-error:` key (a step's first key carries `- `), read in
+# the audit job's block only: either one lets the event decide the verdict, or forgives a failure.
+STEP_IF_RE='^[[:space:]]*(-[[:space:]]+)?if[[:space:]]*:'
+STEP_CONTINUE_RE='^[[:space:]]*(-[[:space:]]+)?continue-on-error[[:space:]]*:'
 
 # =================================================================================================
 # REQUIRED LANDINGS — `code@path@regex@what it proves`
@@ -125,6 +145,9 @@ N8@crates/unblock-mcp@$DEPRECATED_ATTR_LINE_RE@NEGATIVE: no line of unblock-mcp 
 N9@crates/unblock-fuzz@$DEPRECATED_ATTR_LINE_RE@NEGATIVE: the same for unblock-fuzz (criterion (p))
 N19@deny.toml@$OTHER_ADVISORY_RE@NEGATIVE: [D59 amendment, 2026-11-17] deny.toml names no advisory other than the one dated ignore, RUSTSEC-2026-0543 (criterion (b))
 N20@.github/workflows@$CI_IGNORE_RE@NEGATIVE: [D59 amendment, 2026-11-17] no CI workflow passes an advisory ignore to the audit or deny step (criterion (b))
+N21@.cargo/audit.toml@$AUDIT_TOML_RE@NEGATIVE: [D59 amendment, 2026-11-23] (ub-c77) .cargo/audit.toml has no non-comment line, so no project cargo-audit configuration can ignore an advisory, raise the severity threshold, filter targets, deny warnings or move the advisory database behind the audit step (criterion (b), clause (1))
+N22@.github/workflows/ci.yml#audit@$STEP_IF_RE@NEGATIVE: [D59 amendment, 2026-11-23] (ub-c77) the audit job carries no if: key, on the job or on any step, so no condition of its own lets the event decide whether it runs (criterion (b), clause (1))
+N23@.github/workflows/ci.yml#audit@$STEP_CONTINUE_RE@NEGATIVE: [D59 amendment, 2026-11-23] (ub-c77) the audit job carries no continue-on-error key, on the job or on any step, so a failed audit is never forgiven (criterion (b), clause (1))
 N11@Cargo.lock@0810a9f717d9828f475fe1f629f4c305c8464b7f496c3a854b58d29e65f4058e@NEGATIVE: criterion (a) — no rmcp 1.7.0 entry survives in Cargo.lock (its registry checksum)
 N12@Cargo.lock@6aefac48c364756e97f04c0401ba3231e8607882c7c1d92da0437dc16307904d@NEGATIVE: criterion (a) — no rmcp-macros 1.7.0 entry survives
 N13@Cargo.lock@addec6a0dcad8a8d96a771f815f0eaf55f9d1805756410b39f5fa81332574cbd@NEGATIVE: criterion (a) — no quinn-udp 0.5.14 entry survives (RUSTSEC-2026-0538)
@@ -174,11 +197,15 @@ N10@.cargo@$DEPRECATED_FLAG_RE@NEGATIVE: no cargo configuration under .cargo/ pa
 #      ruling): main's required checks are run-report-gate and the macOS exclusivity job (D58 (14)).
 # Q293..Q294 (Verify round 1, tracker comment 422) the sixth narrowing (a reused in-flight id) and the _meta
 #      read ahead of the rate limit and quota, beside ub-o8s.
-# Q291..Q292 and N19..N20 ([D59 amendment, 2026-11-17], tracker comment 420) the one dated deny ignore of
+# Q291..Q292 and N19..N20 ([D59 amendment, 2026-11-17], tracker comment 419) the one dated deny ignore of
 #      RUSTSEC-2026-0543 (chrono, an unconditional rmcp 3.10 dependency) and the ban on any other ignore;
 #      numbered after the test commit's rows so no earlier code is reused.
 # Q241..Q242 (orchestrator ruling on the X01 drift, option (A), measured 2026-11-17) the [D59 amendment]
 #      to clause (12) and criterion (17)(c): the third divergence tier `Recoded` and the three-tier guard.
+# Q299 and N21 ([D59 amendment, 2026-11-23], ub-c77, tracker comments 537 and 540) clause (1)'s
+#      corrected cargo audit premise and the empty project cargo-audit configuration; N22 and N23 (the
+#      same amendment, tracker comment 544) no if: and no continue-on-error in ci.yml's audit job, which
+#      already hold. Each code is the next unused one of its table.
 # Q243..Q270 (IMPLEMENTATION commit) the manifest pin, the three-rule Err arm, the EOF drop, the 3.10
 #      standard lists, the gate's pass-through and stateless predicate, the clamp-free composition, the
 #      RequestMetaObject quota, get_info's ServerConfig, the io::ErrorKind disconnect predicate, the
@@ -431,8 +458,9 @@ Q240@docs/plans/crates/unblock-mcp.md@^\| .src/error\.rs. \|@keyed on that kind 
 Q241@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, measured 2026-11-17\] A THIRD DIVERGENCE TIER, .Recoded.\..*exactly .Silenced. ∪ .Recoded. ∪ .IdInserted.@clause (12) records the measured Recoded tier (a not-strict-JSON line rmcp 3.10 answers with its id-less -32600 because its typed decode fails on shape first) and the three-tier set-equality guard
 Q293@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-17\] \(f\) A SIXTH narrowing.*rmcp-3\.10\.0/src/service\.rs:1528-1531.*1 and 1\.0 are the same id@criterion (s) and clause (15): the duplicated in-flight id narrowing is disclosed with its verbatim AGENTS.md line (tracker comment 422)
 Q294@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-17\] DISCLOSED beside that residual.*BEFORE .call_tool.*ub-o8s@clause (4): rmcp's _meta version read ahead of the rate limit and quota is disclosed beside ub-o8s (tracker comment 422)
-Q291@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-17\] ONE DATED DENY IGNORE, RUSTSEC-2026-0543.*ub-4db.*rmcp-3\.10\.0/Cargo\.toml:1012-1025@clause (1) records the one dated deny ignore, its rationale and ub-4db (tracker comment 420)
+Q291@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-17\] ONE DATED DENY IGNORE, RUSTSEC-2026-0543.*ub-4db.*rmcp-3\.10\.0/Cargo\.toml:1012-1025@clause (1) records the one dated deny ignore, its rationale and ub-4db (tracker comment 419)
 Q292@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-17\]\*\* The one exception is the dated .deny\.toml. ignore of .RUSTSEC-2026-0543.@criterion (b) records the one exception
+Q299@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, 2026-11-23\] THAT PREMISE HELD FOR THE .cargo audit. CLI, NOT FOR THE ACTION THE .audit. JOB RAN \(.ub-c77.*cargo install cargo-audit --version 0\.23\.0 --locked., then plain .cargo audit., with no .--ignore. and no .-D. flag.*\.cargo/audit\.toml., the project configuration that CLI reads, carries no non-comment line@clause (1) as amended for ub-c77 (tracker comments 537 and 540): the cargo audit premise is corrected, the audit job runs the pinned CLI with plain flags, and .cargo/audit.toml stays empty
 Q242@docs/PRD.md@^\| \*\*D59\*\* \|@\[D59 amendment, measured 2026-11-17\]\*\* A rule-\(α\) line whose typed decode fails on shape before .end\(\). reaches its trailing bytes@criterion (c) records that X01's shape draws rmcp's id-less -32600, graded by the Recoded tier
 Q243@Cargo.toml@^rmcp = @rmcp = \\{ version = .3\\.10., features = \\[.server., .transport-io.\\] \\}@criterion (a): the workspace pins rmcp 3.10 with the server and transport-io features
 Q244@crates/unblock-mcp/src/wire.rs@^ +ErrorData::invalid_request\\(@ErrorData::invalid_request\\(.Invalid request., None\\),@D59 clause (2) rule (γ): a strict-JSON line with no readable id gets rmcp 3.10's own id-less -32600, byte for byte
@@ -506,11 +534,58 @@ for f in $PROD_FILES; do
   esac
 done
 
+# JOB BLOCKS. A P, N or Q row whose path is `<workflow>#<job>` reads ONLY that job's block: the lines
+# after its `  <job>:` header up to the next key indented two spaces or less, YAML comment lines
+# (YAML_COMMENT_LINE_RE) dropped. A P row there requires EXACTLY ONE matching line, so no second step
+# can ride beside the one it pins; a Q row there anchors and checks inside the block only. This code
+# FAILS CLOSED: an awk, grep or git grep stage that exits above 1, a missing header, a job key written
+# twice in any of its spellings (plain, quoted, with a space before the colon, or as `? key`), or a
+# block with no non-comment line is exit 2, never a pass (tracker comments 545 and 578). It reads
+# lines, not parsed YAML. The older rows' empty-on-error pipelines are ub-1k3's.
+job_range() { # $1 workflow, $2 job: "first last" of a non-empty block, or nothing; awk's exit status
+  awk -v hdr="  $2:" -v job="$2" -v q="'" '
+    /^  [^ #]/ { k = substr($0, 3); sub(/^[?][ \t]*/, "", k); sub(/[ \t]*:.*$/, "", k); gsub(/"/, "", k); gsub(q, "", k); if (k == job) m++ }
+    $0 == hdr { n++; s = NR; e = 0; c = 0; next }
+    s && !e && (/^[^ #]/ || /^ [^ #]/ || /^  [^ #]/) { e = NR - 1 }
+    s && !e && /[^ \t]/ && !/^[ \t]*#/ { c++ }
+    END { if (n == 1 && m == 1 && c > 0) print s + 1, (e ? e : NR) }' "$1"
+}
+block_hits() { # $1 `<workflow>#<job>`, $2 ERE: the block's non-comment lines matching $2, as
+  # path:lineno:text; status 2 when a stage fails or the block cannot be found
+  bh_r="$(job_range "${1%%#*}" "${1#*#}")" || return 2
+  [ -n "$bh_r" ] || return 2
+  bh_g="$(git grep -n -I -E -e "$2" -- "${1%%#*}")"
+  [ $? -le 1 ] || return 2
+  [ -n "$bh_g" ] || return 0
+  bh_c="$(printf '%s\n' "$bh_g" | grep -v -E "$YAML_COMMENT_LINE_RE")"
+  [ $? -le 1 ] || return 2
+  [ -n "$bh_c" ] || return 0
+  printf '%s\n' "$bh_c" | awk -F: -v r="$bh_r" 'BEGIN { split(r, b, " ") }
+      NF && $2 + 0 >= b[1] + 0 && $2 + 0 <= b[2] + 0' || return 2
+}
+job_blocks() { # every `<workflow>#<job>` path of the P, N and Q tables; status 2 when grep fails
+  printf '%s\n%s\n%s\n' "$REQUIRE" "$REQUIRE_NONE" "$REQUIRE_ROW" | cut -d@ -f2 | grep '#'
+  [ $? -le 1 ] || return 2
+}
+blocks="$(job_blocks)" || { say "cannot list the job-block paths (grep failed)"; exit 2; }
+for b in $blocks; do
+  [ -f "${b%%#*}" ] || continue
+  r="$(job_range "${b%%#*}" "${b#*#}")" || { say "awk failed reading the ${b#*#} job of ${b%%#*}"; exit 2; }
+  [ -n "$r" ] || { say "cannot find exactly one non-empty '  ${b#*#}:' job block in ${b%%#*}"; exit 2; }
+done
+
 check_landings() {
   printf '%s\n' "$REQUIRE" | while IFS='@' read -r code path re reason; do
     [ -n "$code" ] || continue
-    if [ ! -f "$path" ]; then
-      printf '%s\n' "$path: [$code] REQUIRED D59 target is missing from the tree ($reason)"
+    if [ ! -f "${path%%#*}" ]; then
+      printf '%s\n' "${path%%#*}: [$code] REQUIRED D59 target is missing from the tree ($reason)"
+      continue
+    fi
+    if [ "${path%%#*}" != "$path" ]; then
+      hits="$(block_hits "$path" "$re")" || { printf '%s\n' "${path%%#*}: [$code] CANNOT EVALUATE the ${path#*#} job block ($reason)"; continue; }
+      n=0; [ -z "$hits" ] || n="$(printf '%s\n' "$hits" | wc -l | tr -d ' ')"
+      [ "$n" = 1 ] \
+        || printf '%s\n' "${path%%#*}: [$code] the ${path#*#} job has $n non-comment line(s) matching /$re/; exactly one must ($reason)"
       continue
     fi
     git grep -q -I -E -e "$re" -- "$path" 2>/dev/null \
@@ -519,13 +594,33 @@ check_landings() {
   printf '%s\n' "$REQUIRE_NONE" | while IFS='@' read -r code spec re reason; do
     [ -n "$code" ] || continue
     # A pathspec, not a file: no existence check. `git grep` exits 1 on no match, which is the pass.
-    hits="$(git grep -n -I -E -e "$re" -- "$spec" 2>/dev/null | grep -v -E "$COMMENT_LINE_RE")"
+    if [ "${spec%%#*}" != "$spec" ]; then
+      hits="$(block_hits "$spec" "$re")" || { printf '%s\n' "${spec%%#*}: [$code] CANNOT EVALUATE the ${spec#*#} job block ($reason)"; continue; }
+    else
+      hits="$(git grep -n -I -E -e "$re" -- "$spec" 2>/dev/null | grep -v -E "$COMMENT_LINE_RE")"
+    fi
     if [ -n "$hits" ]; then
       printf '%s\n' "$spec: [$code] forbidden line(s) $(printf '%s' "$hits" | cut -d: -f1,2 | tr '\n' ' ')($reason)"
     fi
   done
   printf '%s\n' "$REQUIRE_ROW" | while IFS='@' read -r code path anchor re reason; do
     [ -n "$code" ] || continue
+    if [ "${path%%#*}" != "$path" ]; then
+      if [ ! -f "${path%%#*}" ]; then
+        printf '%s\n' "${path%%#*}: [$code] REQUIRED D59 target is missing from the tree ($reason)"
+        continue
+      fi
+      rows="$(block_hits "$path" "$anchor")" || { printf '%s\n' "${path%%#*}: [$code] CANNOT EVALUATE the ${path#*#} job block ($reason)"; continue; }
+      if [ -z "$rows" ]; then
+        printf '%s\n' "${path%%#*}: [$code] the anchor line /$anchor/ no longer exists in the ${path#*#} job, so this pin now proves NOTHING ($reason)"
+        continue
+      fi
+      bad="$(printf '%s\n' "$rows" | grep -v -E -e "$re")"
+      [ $? -le 1 ] || { printf '%s\n' "${path%%#*}: [$code] CANNOT EVALUATE the ${path#*#} job block ($reason)"; continue; }
+      [ -z "$bad" ] \
+        || printf '%s\n' "${path%%#*}: [$code] the ${path#*#} job's line(s) $(printf '%s' "$bad" | cut -d: -f1,2 | tr '\n' ' ')do not match /$re/ ($reason)"
+      continue
+    fi
     if [ ! -e "$path" ]; then
       printf '%s\n' "$path: [$code] REQUIRED D59 target is missing from the tree ($reason)"
       continue
@@ -546,6 +641,12 @@ check_landings() {
 }
 
 missing="$(check_landings)"
+case "$missing" in
+  *'CANNOT EVALUATE'*)
+    printf '%s\n' "$missing" >&2
+    say "CANNOT EVALUATE — a job-block row's awk, grep or git grep stage failed; failing closed."
+    exit 2 ;;
+esac
 if [ -n "$missing" ]; then
   printf '%s\n' "$missing" >&2
   say "BLOCKED — the D59 rmcp 3 specification or its cascade is incomplete; the sites above are missing."
@@ -569,9 +670,9 @@ q_count="$(count_rows "$REQUIRE_ROW" '^Q[0-9]')"
 # The floors are the counts this file shipped with; the implementation and test commits RAISE them in
 # the same commit as the rows they add. A floor never moves down because a rule became inconvenient.
 check_table_floor 'required-landing (P)' "$p_count" 8 || blocked=1
-check_table_floor 'negative (N)' "$n_count" 20 || blocked=1
-check_table_floor 'row-anchored (Q)' "$q_count" 298 || blocked=1
+check_table_floor 'negative (N)' "$n_count" 23 || blocked=1
+check_table_floor 'row-anchored (Q)' "$q_count" 299 || blocked=1
 
 [ "$blocked" = "0" ] || exit 1
-say "OK — the D59 row and its reciprocal notes on D2, D25, D27, D38, D40, D42, D43, D47, D48, D49, D50, D53 and D54, FR-20, NFR-18 and PRD §9/§10/§13/RK-2, the spine's rmcp 3.10 notes and D59 ledger entry, the crate plans, both roadmaps and the T4.4 task are in the tree; no advisory is ignored and no deprecation is allowed; the contract knobs agree with the code constant; the tracker names ub-9ov and ub-o8s; the live range sits at every prose site and every SIBLING script's knob — including d58's two — and every newest-pointer row names this gate."
+say "OK — the D59 row and its reciprocal notes on D2, D25, D27, D38, D40, D42, D43, D47, D48, D49, D50, D53 and D54, FR-20, NFR-18 and PRD §9/§10/§13/RK-2, the spine's rmcp 3.10 notes and D59 ledger entry, the crate plans, both roadmaps and the T4.4 task are in the tree; no advisory but the one dated RUSTSEC-2026-0543 is ignored, the audit job carries no if: or continue-on-error, and no deprecation is allowed; the contract knobs agree with the code constant; the tracker names ub-9ov and ub-o8s; the live range sits at every prose site and every SIBLING script's knob — including d58's two — and every newest-pointer row names this gate."
 exit 0

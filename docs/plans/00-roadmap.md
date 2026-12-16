@@ -881,9 +881,9 @@ answered here.
    backend selection. That split now decides which library runs, because the mode selects the LIBRARY rather
    than setting a flag on one library. Which of the two owns the choice, and what happens when both are set,
    is undecided.
-3. **The required advisory and dependency-ban jobs will not SEE a feature-gated client.** `deny.toml` sets
+3. **The advisory and dependency-ban jobs will not SEE a feature-gated client.** `deny.toml` sets
    `all-features = false`, and `cargo-audit` runs the same default resolution, so a client crate that appears
-   only under the `remote` feature is invisible to both required jobs. The spike's clean audit was measured on
+   only under the `remote` feature is invisible to both jobs. The spike's clean audit was measured on
    a scratch crate, not on this repository's own jobs, and the feature-on audit leg that would close the gap
    is unspecified.
 4. **The `no-network` CI job needs a SECOND whitelist entry.** That required job (ci-cd §2) scans the whole
