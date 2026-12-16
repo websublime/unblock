@@ -536,9 +536,10 @@ jobs:
       # the task, the retargeted sibling rows, this gate's own wiring, the contract id as it stands, and
       # the live D-range at every prose site and every SIBLING script's knob — including `d58`'s two; the
       # implementation and test commits extend it with manifest, code and cell rows. Positive-only by
-      # design, save ten negative rows (no advisory ignore in deny.toml or .cargo/, no allow or expect
-      # naming deprecated in unblock-mcp or unblock-fuzz, single-line or multi-line, no deprecated lint
-      # level in their manifests or the workspace manifest, no rustflags allowing it under .cargo/). Specified in ci-cd-and-distribution.md §2.1 (the D59 sub-check).
+      # design, save its negative rows: configuration and code rules, each named in ci-cd §2.1 (no
+      # advisory ignore in deny.toml, .cargo/ or a CI workflow, no silenced deprecation, no replaced
+      # lock entry, retired reply constant or clamp, no line of .cargo/audit.toml, and rules on the
+      # audit job's own lines and on the action it replaced). Specified in ci-cd-and-distribution.md §2.1 (the D59 sub-check).
       - run: scripts/checks/d59-rmcp3-claims.sh
       # k1..k6: .knowledge structural lint — SEPARATE corpus from the 19-file normative lint (ci-cd §2.3)
       - run: cargo xtask knowledge-lint
